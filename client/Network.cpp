@@ -435,7 +435,12 @@ bool Network::OnRaknetReceive(Packet& packet) noexcept
     const auto controlPacketPtr = reinterpret_cast<ControlPacket*>(packet.data + sizeof(BYTE));
     const DWORD controlPacketSize = packet.length - sizeof(BYTE);
 
-    if (controlPacketSize != controlPacketPtr->GetFullSize()) return false;
+    if (controlPacketSize != controlPacketPtr->GetFullSize())
+    {
+        Logger::LogToFile("[sv:err:network:receive] : malformed control packet "
+            "(size:%lu;expected:%lu)", controlPacketSize, controlPacketPtr->GetFullSize());
+        return false;
+    }
 
     switch (controlPacketPtr->packet)
     {

@@ -15,6 +15,15 @@
 
 #include "PluginConfig.h"
 
+bool Record::InitPreview() noexcept
+{
+    // Opens the chosen device before the voice server sends its settings, so the
+    // F11 device check works. Plugin::PluginInitHandler() reopens it with the server bitrate.
+    constexpr DWORD kPreviewBitrate = 16000;
+
+    return Record::Init(kPreviewBitrate);
+}
+
 bool Record::RefreshDeviceList() noexcept
 {
     // While the module is initialized the list is owned by Init() and kept as is

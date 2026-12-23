@@ -286,6 +286,9 @@ bool Plugin::PluginInitHandler(const SV::PluginInitPacket& initPacket)
 {
     Plugin::muteStatus = initPacket.mute;
 
+    // The device may already be open from the F11 preview: reopen it with the server settings
+    Record::Free();
+
     if (!Record::Init(initPacket.bitrate))
     {
         Logger::LogToFile("[sv:inf:plugin:packet:init] : failed init record");

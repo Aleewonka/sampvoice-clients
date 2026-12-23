@@ -303,7 +303,9 @@ bool PluginMenu::Show() noexcept
         pInputBox->Close();
     }
 
-    // Device list is refreshed on every open, it does not depend on the voice server handshake
+    // Open the device for the device check without waiting for the voice server,
+    // then refresh the list in case opening failed (the list is cleared on failed init)
+    Record::InitPreview();
     Record::RefreshDeviceList();
 
     PluginMenu::SyncOptions();
