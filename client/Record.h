@@ -34,6 +34,7 @@ public:
 
     static void Tick() noexcept;
     static bool HasMicro() noexcept;
+    static bool RefreshDeviceList() noexcept;
 
     static bool StartRecording() noexcept;
     static bool IsRecording() noexcept;

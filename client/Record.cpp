@@ -15,6 +15,90 @@
 
 #include "PluginConfig.h"
 
+bool Record::RefreshDeviceList() noexcept
+{
+    // While the module is initialized the list is owned by Init() and kept as is
+    if (Record::initStatus)
+        return !Record::deviceNamesList.empty();
+
+    Record::usedDeviceIndex = -1;
+    Record::deviceNamesList.clear();
+    Record::deviceNumbersList.clear();
+
+    // Enumeration only needs a started BASS, the record device does not have to be opened
+    if (BASS_IsStarted() == FALSE)
+    {
+        Logger::LogToFile("[sv:err:record:refresh] : bass is not started (code:%d)", BASS_ErrorGetCode());
+        return false;
+    }
+
+    bool hasDefault { false };
+    std::size_t defaultPos { 0 };
+
+    BASS_DEVICEINFO devInfo {};
+
+    for (int devNumber { 0 }; BASS_RecordGetDeviceInfo(devNumber, &devInfo); ++devNumber)
+    {
+        const bool deviceEnabled = devInfo.flags & BASS_DEVICE_ENABLED;
+        const bool deviceLoopback = devInfo.flags & BASS_DEVICE_LOOPBACK;
+        const bool deviceDefault = devInfo.flags & BASS_DEVICE_DEFAULT;
+        const DWORD deviceType = devInfo.flags & BASS_DEVICE_TYPE_MASK;
+
+        Logger::LogToFile("[sv:dbg:record:refresh] : device detect "
+            "[ id(%d) enabled(%d) loopback(%d) default(%d) name(%s) type(0x%x) ]",
+            devNumber, deviceEnabled, deviceLoopback, deviceDefault, devInfo.name != nullptr
+            ? devInfo.name : "none", deviceType);
+
+        if (!deviceEnabled || deviceLoopback || devInfo.name == nullptr)
+            continue;
+
+        try
+        {
+            Record::deviceNumbersList.emplace_back(devNumber);
+            Record::deviceNamesList.emplace_back(devInfo.name);
+        }
+        catch (const std::exception&)
+        {
+            Logger::LogToFile("[sv:err:record:refresh] : failed to add device");
+            Record::deviceNamesList.clear();
+            Record::deviceNumbersList.clear();
+            return false;
+        }
+
+        if (deviceDefault && !hasDefault)
+        {
+            hasDefault = true;
+            defaultPos = Record::deviceNamesList.size() - 1;
+        }
+    }
+
+    if (Record::deviceNamesList.empty())
+    {
+        Logger::LogToFile("[sv:inf:record:refresh] : failed to find microphone");
+        return false;
+    }
+
+    // Preselect for the menu: config name first, then the system default input, then the first device
+    const auto& configName = PluginConfig::GetDeviceName();
+
+    for (std::size_t i { 0 }; i < Record::deviceNamesList.size(); ++i)
+    {
+        if (!configName.empty() && Record::deviceNamesList[i] == configName)
+        {
+            Record::usedDeviceIndex = static_cast<int>(i);
+            break;
+        }
+    }
+
+    if (Record::usedDeviceIndex == -1)
+        Record::usedDeviceIndex = static_cast<int>(hasDefault ? defaultPos : 0);
+
+    Logger::LogToFile("[sv:dbg:record:refresh] : found %u microphone(s), selected index(%d)",
+        static_cast<unsigned int>(Record::deviceNamesList.size()), Record::usedDeviceIndex);
+
+    return true;
+}
+
 bool Record::Init(const DWORD bitrate) noexcept
 {
     if (Record::initStatus)
@@ -25,37 +109,10 @@ bool Record::Init(const DWORD bitrate) noexcept
 
     Logger::LogToFile("[sv:dbg:record:init] : module initializing...");
 
-    Record::deviceNamesList.clear();
-    Record::deviceNumbersList.clear();
-
+    if (!Record::RefreshDeviceList())
     {
-        BASS_DEVICEINFO devInfo {};
-
-        for (int devNumber { 0 }; BASS_RecordGetDeviceInfo(devNumber, &devInfo); ++devNumber)
-        {
-            const bool deviceEnabled = devInfo.flags & BASS_DEVICE_ENABLED;
-            const bool deviceLoopback = devInfo.flags & BASS_DEVICE_LOOPBACK;
-            const DWORD deviceType = devInfo.flags & BASS_DEVICE_TYPE_MASK;
-
-            Logger::LogToFile("[sv:dbg:record:init] : device detect "
-                "[ id(%d) enabled(%hhu) loopback(%hhu) name(%s) type(0x%x) ]",
-                devNumber, deviceEnabled, deviceLoopback, devInfo.name != nullptr
-                ? devInfo.name : "none", deviceType);
-
-            if (deviceEnabled && !deviceLoopback && devInfo.name != nullptr)
-            {
-                try
-                {
-                    Record::deviceNumbersList.emplace_back(devNumber);
-                    Record::deviceNamesList.emplace_back(devInfo.name);
-                }
-                catch (const std::exception& exception)
-                {
-                    Logger::LogToFile("[sv:err:record:init] : failed to add device");
-                    return false;
-                }
-            }
-        }
+        Logger::LogToFile("[sv:inf:record:init] : failed to find microphone");
+        return false;
     }
 
     Memory::ScopeExit deviceListsResetScope { [] { Record::usedDeviceIndex = -1;
@@ -158,7 +215,7 @@ bool Record::Init(const DWORD bitrate) noexcept
 
     Record::usedDeviceIndex = -1;
 
-    if (PluginConfig::IsRecordLoaded() && !PluginConfig::GetDeviceName().empty())
+    if (!PluginConfig::GetDeviceName().empty())
     {
         for (std::size_t i { 0 }; i < Record::deviceNamesList.size(); ++i)
         {
@@ -199,7 +256,8 @@ bool Record::Init(const DWORD bitrate) noexcept
         return false;
     }
 
-    if (!PluginConfig::IsRecordLoaded())
+    // Keep a device name that was chosen before the first init (e.g. from the F11 menu)
+    if (PluginConfig::GetDeviceName().empty())
     {
         PluginConfig::SetDeviceName(Record::deviceNamesList[Record::usedDeviceIndex]);
     }
@@ -415,9 +473,7 @@ int Record::GetMicroDevice() noexcept
 
 void Record::SetMicroEnable(const bool microEnable) noexcept
 {
-    if (!Record::initStatus)
-        return;
-
+    // Works before init too: the choice is kept in config and StopRecording/StopChecking guard themselves
     PluginConfig::SetMicroEnable(microEnable);
 
     if (!PluginConfig::GetMicroEnable())
@@ -429,10 +485,10 @@ void Record::SetMicroEnable(const bool microEnable) noexcept
 
 void Record::SetMicroVolume(const int microVolume) noexcept
 {
+    PluginConfig::SetMicroVolume(std::clamp(microVolume, 0, 100));
+
     if (!Record::initStatus)
         return;
-
-    PluginConfig::SetMicroVolume(std::clamp(microVolume, 0, 100));
 
     BASS_RecordSetInput(-1, BASS_INPUT_ON, static_cast<float>
         (PluginConfig::GetMicroVolume()) / 100.f);
@@ -440,14 +496,19 @@ void Record::SetMicroVolume(const int microVolume) noexcept
 
 void Record::SetMicroDevice(const int deviceIndex) noexcept
 {
-    if (!Record::initStatus)
-        return;
-
     const auto devNamesCount = Record::deviceNamesList.size();
     const auto devNumbersCount = Record::deviceNumbersList.size();
 
     if (deviceIndex < 0 || deviceIndex >= min(devNamesCount, devNumbersCount))
         return;
+
+    if (!Record::initStatus)
+    {
+        // Device is not opened yet (no voice session): keep the choice, Init() opens it by config name
+        Record::usedDeviceIndex = deviceIndex;
+        PluginConfig::SetDeviceName(Record::deviceNamesList[deviceIndex]);
+        return;
+    }
 
     if (deviceIndex == Record::usedDeviceIndex)
         return;

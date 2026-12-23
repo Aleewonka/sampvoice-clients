@@ -303,6 +303,9 @@ bool PluginMenu::Show() noexcept
         pInputBox->Close();
     }
 
+    // Device list is refreshed on every open, it does not depend on the voice server handshake
+    Record::RefreshDeviceList();
+
     PluginMenu::SyncOptions();
     PluginMenu::showStatus = true;
 
@@ -537,7 +540,7 @@ void PluginMenu::Render() noexcept
                             Record::SetMicroVolume(PluginMenu::microVolume);
                         }
 
-                        if (ImGui::BeginCombo(kTab2Desc1DeviceNameText, devList[PluginMenu::deviceIndex].c_str()))
+                        if (ImGui::BeginCombo(kTab2Desc1DeviceNameText, devList[PluginMenu::deviceIndex >= 0 && PluginMenu::deviceIndex < static_cast<int>(devList.size()) ? PluginMenu::deviceIndex : 0].c_str()))
                         {
                             for (int i { 0 }; i < devList.size(); ++i)
                             {

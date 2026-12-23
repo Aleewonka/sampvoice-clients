@@ -345,8 +345,12 @@ void Network::VoiceThread() noexcept
 
         if (curTime - keepAliveLastTime >= kKeepAliveInterval)
         {
-            send(Network::socketHandle, reinterpret_cast<PCCH>(&keepAlivePacket),
-                 sizeof(keepAlivePacket), NULL);
+            if (send(Network::socketHandle, reinterpret_cast<PCCH>(&keepAlivePacket),
+                     sizeof(keepAlivePacket), NULL) == SOCKET_ERROR)
+            {
+                // Without a reply from the voice server the plugin init packet never arrives
+                Logger::LogToFile("[sv:err:network:voice] : failed to send keep-alive packet (code:%d)", WSAGetLastError());
+            }
 
             keepAliveLastTime = curTime;
         }
@@ -473,7 +477,11 @@ bool Network::OnRaknetReceive(Packet& packet) noexcept
         case SV::ControlPacketType::pluginInit:
         {
             const auto& stData = *reinterpret_cast<SV::PluginInitPacket*>(controlPacketPtr->data);
-            if (controlPacketPtr->length != sizeof(stData)) return false;
+            if (controlPacketPtr->length != sizeof(stData))
+            {
+                Logger::LogToFile("[sv:err:network:pluginInit] : invalid packet length (length:%hu)", controlPacketPtr->length);
+                return false;
+            }
 
             Logger::LogToFile("[sv:dbg:network:pluginInit] : plugin init packet "
                 "(bitrate:%u;mute:%hhu)", stData.bitrate, stData.mute);

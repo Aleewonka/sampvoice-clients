@@ -1,27 +1,29 @@
 name: Build
 
-on: 
+# Manual only. Builds one SA-MP target (R1 by default) and publishes the
+# .asi/.dll files straight to a GitHub Release. No workflow artifacts are uploaded.
+on:
   workflow_dispatch:
-  push: 
-    branches: 
-      - 'master'
-    paths: 
-      - '**.cpp'
-      - '**.hpp'
-      - '**.c'
-      - '**.h'
-      - '.github/workflows/build.yml'
-  pull_request:
-    branches: '*'
-    paths:
-      - '**.cpp'
-      - '**.hpp'
-      - '**.c'
-      - '**.h'
-      - '.github/workflows/build.yml'
+    inputs:
+      samp_version:
+        description: 'SA-MP target to build'
+        type: choice
+        options:
+          - R1
+          - R3
+          - DL
+        default: R1
+      release_tag:
+        description: 'Tag for the GitHub Release (must not exist yet), e.g. v0.3.7-R1-test.1'
+        required: true
+        type: string
+
+permissions:
+  contents: write
 
 jobs:
   build-r1:
+    if: inputs.samp_version == 'R1'
     runs-on: windows-2022
 
     steps:
@@ -41,7 +43,7 @@ jobs:
           cd build
           cmake -DCMAKE_SYSTEM_VERSION=10.0.26100.0
           cmake -DCMAKE_BUILD_TYPE=Release -DSAMP_VERSION=R1 ../ -A Win32
-      
+
       - name: Build
         run: |
           cd build
@@ -51,18 +53,23 @@ jobs:
         shell: bash
         run: |
           mkdir dist
-          cd dist
-          cd ..
           mv ./build/client/Release/sampvoice.asi ./dist/sampvoice.asi
           mv ./setup/files/*.dll ./dist
-          
-      - name: Upload artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: sampvoice-R1.zip
-          path: dist/*
+
+      - name: Publish GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          gh release create "$RELEASE_TAG" dist/* \
+            --target "$GITHUB_SHA" \
+            --title "SampVoice SA-MP R1 $RELEASE_TAG" \
+            --notes "Test build for SA-MP 0.3.7-R1 (Win32). Built from commit $GITHUB_SHA." \
+            --prerelease
 
   build-r3:
+    if: inputs.samp_version == 'R3'
     runs-on: windows-2022
 
     steps:
@@ -82,7 +89,7 @@ jobs:
           cd build
           cmake -DCMAKE_SYSTEM_VERSION=10.0.26100.0
           cmake -DCMAKE_BUILD_TYPE=Release -DSAMP_VERSION=R3 ../ -A Win32
-      
+
       - name: Build
         run: |
           cd build
@@ -92,18 +99,23 @@ jobs:
         shell: bash
         run: |
           mkdir dist
-          cd dist
-          cd ..
           mv ./build/client/Release/sampvoice.asi ./dist/sampvoice.asi
           mv ./setup/files/*.dll ./dist
-          
-      - name: Upload artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: sampvoice-R3.zip
-          path: dist/*
+
+      - name: Publish GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          gh release create "$RELEASE_TAG" dist/* \
+            --target "$GITHUB_SHA" \
+            --title "SampVoice SA-MP R3 $RELEASE_TAG" \
+            --notes "Build for SA-MP R3 (Win32). Built from commit $GITHUB_SHA." \
+            --prerelease
 
   build-dl:
+    if: inputs.samp_version == 'DL'
     runs-on: windows-2022
 
     steps:
@@ -123,7 +135,7 @@ jobs:
           cd build
           cmake -DCMAKE_SYSTEM_VERSION=10.0.26100.0
           cmake -DCMAKE_BUILD_TYPE=Release -DSAMP_VERSION=DL ../ -A Win32
-      
+
       - name: Build
         run: |
           cd build
@@ -133,13 +145,17 @@ jobs:
         shell: bash
         run: |
           mkdir dist
-          cd dist
-          cd ..
           mv ./build/client/Release/sampvoice.asi ./dist/sampvoice.asi
           mv ./setup/files/*.dll ./dist
-          
-      - name: Upload artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: sampvoice-DL.zip
-          path: dist/*
+
+      - name: Publish GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          gh release create "$RELEASE_TAG" dist/* \
+            --target "$GITHUB_SHA" \
+            --title "SampVoice SA-MP DL $RELEASE_TAG" \
+            --notes "Build for SA-MP DL (Win32). Built from commit $GITHUB_SHA." \
+            --prerelease
